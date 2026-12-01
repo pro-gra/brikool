@@ -81,6 +81,7 @@ exports.acceptTechnicianRequest = onCall({ region: 'europe-west1' }, async (requ
     throw new HttpsError('failed-precondition', 'Vous avez déjà une commande en cours.');
   }
 
+  let insufficientBalance = false;
   await db.runTransaction(async (tx) => {
     const techSnap = await tx.get(techRef);
     const jobSnap = await tx.get(jobRef);
@@ -95,8 +96,8 @@ exports.acceptTechnicianRequest = onCall({ region: 'europe-west1' }, async (requ
     }
     if (balance < settings.minimumBalanceMAD) {
       tx.update(techRef, { isOnline: false });
-      throw new HttpsError('failed-precondition',
-        'Solde insuffisant : ' + settings.minimumBalanceMAD + ' MAD minimum pour accepter une demande.');
+      insufficientBalance = true;
+      return;
     }
     if (!jobSnap.exists || !['pending', 'open'].includes(jobSnap.data().status)) {
       throw new HttpsError('failed-precondition', 'Cette demande n’est plus disponible.');
@@ -122,6 +123,10 @@ exports.acceptTechnicianRequest = onCall({ region: 'europe-west1' }, async (requ
       acceptedAt: FieldValue.serverTimestamp(),
     });
   });
+  if (insufficientBalance) {
+    throw new HttpsError('failed-precondition',
+      'Solde insuffisant : ' + settings.minimumBalanceMAD + ' MAD minimum pour accepter une demande.');
+  }
   return { success: true };
 });
 
