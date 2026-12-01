@@ -24,29 +24,40 @@ async function walletSettings() {
   };
 }
 
-exports.setTechnicianAvailability = onCall(async (request) => {
+exports.setTechnicianAvailability = onCall({ region: 'europe-west1' }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
   const uid = request.auth.uid;
   const isOnline = request.data?.isOnline === true;
   const techRef = db.collection('technicians').doc(uid);
+
+  // Turning OFF must always remain possible, even with an empty wallet.
+  // Keep this path simple so an insufficient balance can never block logout.
+  if (!isOnline) {
+    const techSnap = await techRef.get();
+    if (!techSnap.exists) throw new HttpsError('not-found', 'Profil technicien introuvable.');
+    await techRef.update({ isOnline: false });
+    return { success: true, isOnline: false };
+  }
+
+  const settingsRef = db.collection('wallet_settings').doc('default');
   await db.runTransaction(async (tx) => {
     const techSnap = await tx.get(techRef);
+    const settingsSnap = await tx.get(settingsRef);
     if (!techSnap.exists) throw new HttpsError('not-found', 'Profil technicien introuvable.');
     const tech = techSnap.data();
     if (tech.isBanned === true || tech.isSuspended === true || tech.isBlocked === true) {
       throw new HttpsError('permission-denied', 'Votre compte ne peut pas passer en ligne.');
     }
-    if (isOnline) {
-      const settings = await walletSettings();
-      const balance = Number(tech.walletBalance || 0);
-      if (balance < settings.minimumBalanceMAD) {
-        throw new HttpsError('failed-precondition',
-          'Solde insuffisant. Un minimum de ' + settings.minimumBalanceMAD + ' MAD est requis.');
-      }
+    const settings = settingsSnap.exists ? settingsSnap.data() : {};
+    const minimumBalanceMAD = Number(settings.minimumBalanceMAD ?? DEFAULT_MINIMUM_BALANCE_MAD);
+    const balance = Number(tech.walletBalance || 0);
+    if (balance < minimumBalanceMAD) {
+      throw new HttpsError('failed-precondition',
+        'Solde insuffisant. Un minimum de ' + minimumBalanceMAD + ' MAD est requis.');
     }
-    tx.update(techRef, { isOnline });
+    tx.update(techRef, { isOnline: true });
   });
-  return { success: true, isOnline };
+  return { success: true, isOnline: true };
 });
 
 exports.createManualWalletDeposit = onCall(async (request) => {
