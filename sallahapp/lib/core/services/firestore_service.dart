@@ -577,28 +577,17 @@ Future<TechnicianProfile?> getTechnicianProfile(String techId) async {
     required String techId,
     double transportFeeMad = 0,
   }) async {
-    final activeJob = await streamActiveJobForTechnician(techId).first;
-    if (activeJob != null) {
-      throw Exception('Vous avez déjà une commande en cours. Terminez-la avant d\'en accepter une autre.');
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid != techId) {
+      throw Exception('Action non autorisée.');
     }
-    final requestRef = _requests.doc(requestId);
-    final techRef = _technicians.doc(techId);
-    final safeTransportFee = transportFeeMad.clamp(0, maxTransportFeeMad);
-    await _db.runTransaction((transaction) async {
-      final requestSnap = await transaction.get(requestRef);
-      final techSnap = await transaction.get(techRef);
-      if (!requestSnap.exists || requestSnap.data()!['status'] != 'pending') {
-        throw Exception('Cette demande n\'est plus disponible.');
-      }
-      final budget = (requestSnap.data()!['budgetMAD'] as num).toDouble();
-      transaction.update(requestRef, {
-        'techId': techId,
-        'priceQuoteMAD': budget,
-        'transportFeeMAD': safeTransportFee,
-        'commissionMAD': 0,
-        'status': 'accepted',
-      });
-    });
+    final safeTransportFee = transportFeeMad.clamp(0, maxTransportFeeMAD);
+    await FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('acceptTechnicianRequest')
+        .call({
+          'requestId': requestId,
+          'transportFeeMAD': safeTransportFee,
+        });
   }
 
   Future<void> techGoEnRoute({required String requestId, required String techId}) async {
