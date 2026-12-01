@@ -9,6 +9,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
+const { defineSecret } = require('firebase-functions/params');
 
 initializeApp();
 const db = getFirestore();
@@ -18,8 +19,8 @@ const auth = getAuth();
 setGlobalOptions({ region: 'europe-west1' });
 
 // ── Stripe ────────────────────────────────────────────────────────────────────
-const STRIPE_SECRET_KEY = 'sk_test_51U9fC73VTFFs2Qu4DlwGucgs2pp1SwQKC36tkzhb4TetCtY5um6p6OhfjV1ofr9bdvZ77H3N8YOsVBr7I53SmwAQ00brjCwqNT';
-const STRIPE_WEBHOOK_SECRET = 'whsec_0lC6mSUvGLWdkNiUMMaR3gjmYS6fkfud';
+const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const EUR_TO_MAD = 11;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ async function getAllAdminTokens() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 exports.stripeCheckout = onRequest(
-  { region: 'europe-west1', cors: true },
+  { region: 'europe-west1', cors: true, secrets: [STRIPE_SECRET_KEY] },
   async (req, res) => {
     try {
       // Auth check
@@ -93,7 +94,7 @@ exports.stripeCheckout = onRequest(
         return res.status(400).json({ error: 'Montant minimum: 50 MAD.' });
       }
 
-      const stripe = require('stripe')(STRIPE_SECRET_KEY);
+      const stripe = require('stripe')(STRIPE_SECRET_KEY.value());
       const amountEUR = Math.ceil((amountMAD / EUR_TO_MAD) * 100);
 
       const session = await stripe.checkout.sessions.create({
@@ -133,7 +134,7 @@ exports.stripeWebhook = onRequest(
 
     let event;
     try {
-      event = stripe.webhooks.constructEvent(req.rawBody, sig, STRIPE_WEBHOOK_SECRET);
+      event = stripe.webhooks.constructEvent(req.rawBody, sig, STRIPE_WEBHOOK_SECRET.value());
     } catch (err) {
       console.error('Webhook signature error:', err.message);
       return res.status(400).send(`Webhook Error: ${err.message}`);
