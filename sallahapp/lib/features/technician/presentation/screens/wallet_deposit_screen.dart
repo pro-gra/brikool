@@ -653,7 +653,7 @@ class _ManualDepositRequestState extends State<_ManualDepositRequest> {
           .call({
             'amountMAD': widget.amount,
             'method': _method,
-            'reference': _reference.text.trim(),
+            'reference': '${widget.referenceCode} | ${_reference.text.trim()}',
           });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Demande envoyée. Elle sera créditée après validation par Brikool.')));
