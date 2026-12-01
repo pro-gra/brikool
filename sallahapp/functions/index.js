@@ -491,3 +491,5 @@ exports.onCompanyQuoteUpdated = onDocumentUpdated('company_quote_requests/{reque
   await sendToToken(token, entry.title, entry.body(after),
     { type: `quote_${after.status}`, requestId: event.params.requestId });
 });
+// Export the server-authoritative technician wallet endpoints.
+Object.assign(exports, require('./wallet'));
