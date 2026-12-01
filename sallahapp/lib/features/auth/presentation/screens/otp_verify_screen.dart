@@ -49,11 +49,21 @@ class _OtpVerifyScreenState extends State<OtpVerifyScreen> {
       if (!mounted) return;
       Navigator.of(context).popUntil((r) => r.isFirst);
 
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.code == 'invalid-verification-code'
+            ? 'Code incorrect. Vérifiez le SMS et réessayez.'
+            : e.code == 'session-expired'
+                ? 'Ce code a expiré. Revenez en arrière et demandez un nouveau code.'
+                : e.message ?? 'Vérification impossible. Réessayez.';
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Code incorrect, veuillez réessayer';
+        _error = 'Connexion réussie, mais la préparation du profil a échoué. Vérifiez votre connexion puis réessayez.';
       });
     }
   }
