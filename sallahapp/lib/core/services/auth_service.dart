@@ -24,6 +24,9 @@ class AuthService {
     required void Function(String message) onError,
   }) async {
     try {
+      // Firebase uses the browser's reCAPTCHA verifier on web. Setting the
+      // locale also localizes the verification SMS where supported.
+      await _auth.setLanguageCode('fr');
       if (kIsWeb) {
         _webConfirmationResult =
             await _auth.signInWithPhoneNumber(phoneNumber);
@@ -48,9 +51,30 @@ class AuthService {
         );
       }
     } on FirebaseAuthException catch (e) {
-      onError(e.message ?? 'Could not send SMS');
+      onError(_friendlyPhoneError(e));
     } catch (e) {
-      onError('Could not send SMS. Please try again.');
+      onError('Impossible d’envoyer le SMS. Vérifiez votre connexion et réessayez.');
+    }
+  }
+
+  String _friendlyPhoneError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-app-credential':
+      case 'captcha-check-failed':
+        return 'Vérification reCAPTCHA invalide ou expirée. Actualisez la page et réessayez. Vérifiez aussi les domaines autorisés dans Firebase Authentication.';
+      case 'app-not-authorized':
+        return 'Ce domaine n’est pas autorisé pour Firebase Authentication. Ajoutez-le dans les domaines autorisés.';
+      case 'operation-not-allowed':
+        return 'La connexion par téléphone n’est pas activée dans Firebase Authentication.';
+      case 'invalid-phone-number':
+        return 'Numéro de téléphone invalide. Utilisez le format marocain +212.';
+      case 'too-many-requests':
+      case 'quota-exceeded':
+        return 'Trop de demandes SMS. Réessayez plus tard.';
+      case 'network-request-failed':
+        return 'Erreur réseau. Vérifiez votre connexion puis réessayez.';
+      default:
+        return e.message ?? 'Impossible d’envoyer le SMS. Réessayez.';
     }
   }
 
