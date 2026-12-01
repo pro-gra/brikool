@@ -581,7 +581,7 @@ Future<TechnicianProfile?> getTechnicianProfile(String techId) async {
     if (currentUid != techId) {
       throw Exception('Action non autorisée.');
     }
-    final safeTransportFee = transportFeeMad.clamp(0, maxTransportFeeMAD);
+    final safeTransportFee = transportFeeMad.clamp(0, maxTransportFeeMad);
     await FirebaseFunctions.instanceFor(region: 'europe-west1')
         .httpsCallable('acceptTechnicianRequest')
         .call({
