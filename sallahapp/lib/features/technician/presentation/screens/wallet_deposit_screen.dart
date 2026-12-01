@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -229,6 +230,8 @@ class _WalletDepositScreenState extends State<WalletDepositScreen> {
               ),
               const SizedBox(height: 20),
               _WhatsAppSupportCard(amount: _selectedAmount, refCode: _refCode),
+               const SizedBox(height: 12),
+               _ManualDepositRequest(amount: _selectedAmount, referenceCode: _refCode),
               const SizedBox(height: 28),
               Text(t('transaction_history'),
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
@@ -615,4 +618,89 @@ class _WalletHistory extends StatelessWidget {
   String _fmt(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} '
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+class _ManualDepositRequest extends StatefulWidget {
+  const _ManualDepositRequest({required this.amount, required this.referenceCode});
+  final int amount;
+  final String referenceCode;
+
+  @override
+  State<_ManualDepositRequest> createState() => _ManualDepositRequestState();
+}
+
+class _ManualDepositRequestState extends State<_ManualDepositRequest> {
+  String _method = 'cashplus';
+  final _reference = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _reference.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_reference.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ajoutez la référence du reçu de paiement.')));
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('createManualWalletDeposit')
+          .call({
+            'amountMAD': widget.amount,
+            'method': _method,
+            'reference': _reference.text.trim(),
+          });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Demande envoyée. Elle sera créditée après validation par Brikool.')));
+      _reference.clear();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur: $e')));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Déclarer un paiement manuel',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      const Text('Après avoir payé en agence ou par virement, envoyez la référence du reçu. Le solde sera crédité après vérification.',
+        style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        value: _method,
+        decoration: const InputDecoration(labelText: 'Méthode de paiement'),
+        items: const [
+          DropdownMenuItem(value: 'cashplus', child: Text('CashPlus')),
+          DropdownMenuItem(value: 'wafacash', child: Text('WafaCash')),
+          DropdownMenuItem(value: 'bank', child: Text('Virement bancaire')),
+        ],
+        onChanged: _sending ? null : (v) { if (v != null) setState(() => _method = v); },
+      ),
+      const SizedBox(height: 10),
+      TextField(controller: _reference,
+        decoration: const InputDecoration(labelText: 'Référence du reçu / transfert')),
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: _sending ? null : _submit,
+        child: _sending
+          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : Text('Envoyer la demande • ${widget.amount} MAD'),
+      ),
+    ]),
+  );
 }
