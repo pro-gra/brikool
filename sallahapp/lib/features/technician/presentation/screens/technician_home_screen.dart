@@ -87,7 +87,7 @@ class _TechnicianHomeScreenState extends State<TechnicianHomeScreen> {
                               firestoreService: _firestoreService,
                             );
                           }
-                          if (!profile.isOnline) return const _OfflineState();
+                          if (!profile.isOnline || profile.walletBalance < FirestoreService.minBalanceToGoOnline) return const _OfflineState();
                           return _JobFeed(profile: profile, firestoreService: _firestoreService);
                         },
                       ),
