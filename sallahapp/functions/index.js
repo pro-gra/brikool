@@ -152,22 +152,33 @@ exports.stripeWebhook = onRequest(
       }
 
       try {
-        await db.collection('technicians').doc(techId).update({
-          walletBalance: FieldValue.increment(amountMAD),
+        const techRef = db.collection('technicians').doc(techId);
+        const ledgerRef = db.collection('wallet_transactions').doc('stripe_' + session.id);
+        let isNewCredit = false;
+        await db.runTransaction(async (tx) => {
+          const ledger = await tx.get(ledgerRef);
+          if (ledger.exists) return;
+          const tech = await tx.get(techRef);
+          if (!tech.exists) throw new Error('Technician not found');
+          const before = Number(tech.data().walletBalance || 0);
+          const after = Number((before + amountMAD).toFixed(2));
+          tx.update(techRef, { walletBalance: after });
+          tx.create(ledgerRef, {
+            txnId: ledgerRef.id, techId, amountMAD, type: 'topup',
+            status: 'completed', method: 'card', provider: 'stripe',
+            description: `Recharge carte bancaire — ${amountMAD} MAD`,
+            refCode, stripeSessionId: session.id,
+            balanceBeforeMAD: before, balanceAfterMAD: after,
+            timestamp: FieldValue.serverTimestamp(),
+          });
+          isNewCredit = true;
         });
-        await db.collection('wallet_transactions').add({
-          techId,
-          amountMAD,
-          note: `Recharge carte bancaire — ${amountMAD} MAD`,
-          refCode,
-          stripeSessionId: session.id,
-          method: 'stripe',
-          createdAt: FieldValue.serverTimestamp(),
-        });
-        const token = await getToken('technicians', techId);
-        await sendToToken(token, '✅ Recharge réussie !',
-          `${amountMAD} MAD ajoutés à votre portefeuille`,
-          { type: 'wallet_recharged' });
+        if (isNewCredit) {
+          const token = await getToken('technicians', techId);
+          await sendToToken(token, 'Recharge réussie',
+            `${amountMAD} MAD ajoutés à votre portefeuille`,
+            { type: 'wallet_recharged' });
+        }
         console.log(`✅ Wallet recharged: ${techId} +${amountMAD} MAD`);
       } catch (err) {
         console.error('Firestore update failed:', err.message);
