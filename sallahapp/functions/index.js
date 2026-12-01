@@ -127,9 +127,9 @@ exports.stripeCheckout = onRequest(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 exports.stripeWebhook = onRequest(
-  { region: 'europe-west1' },
+  { region: 'europe-west1', secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET] },
   async (req, res) => {
-    const stripe = require('stripe')(STRIPE_SECRET_KEY);
+    const stripe = require('stripe')(STRIPE_SECRET_KEY.value());
     const sig = req.headers['stripe-signature'];
 
     let event;
