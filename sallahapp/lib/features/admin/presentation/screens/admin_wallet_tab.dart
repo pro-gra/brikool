@@ -123,10 +123,10 @@ class _AdminWalletTabState extends State<AdminWalletTab> {
       const SizedBox(height: 8),
       StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('wallet_transactions')
-          .where('type', isEqualTo: 'deposit_request').where('status', isEqualTo: 'pending').snapshots(),
+          .where('type', isEqualTo: 'deposit_request').snapshots(),
         builder: (context, snap) {
           if (snap.hasError) return Text('Erreur: ${snap.error}');
-          final docs = snap.data?.docs ?? [];
+          final docs = (snap.data?.docs ?? []).where((d) => d.data()['status'] == 'pending').toList();
           if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(12),
             child: Text('Aucune demande en attente.', style: TextStyle(color: Color(0xFF718078))));
           return Column(children: docs.map((doc) {
