@@ -7,6 +7,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../core/services/firestore_service.dart';
 import 'admin_analytics_tab.dart';
+import 'admin_wallet_tab.dart';
 import '../../../../models/technician_profile.dart';
 import '../../../../models/technician_specialty.dart';
 import '../../../../models/technician_skill.dart';
@@ -261,6 +262,8 @@ class _AdminShellState extends State<AdminShell> {
     8  => _PromosTab(fs: _fs),
     9  => _UsersTab(fs: _fs),
     10 => AdminAnalyticsTab(fs: _fs),
+    11 => _SystemTab(fs: _fs),
+    12 => AdminWalletTab(fs: _fs),
     _  => _SystemTab(fs: _fs),
   };
 
@@ -296,6 +299,7 @@ class _Sidebar extends StatelessWidget {
     (Icons.people_rounded,           'Clients',       9),
     (Icons.bar_chart_rounded,        'Analytics',     10),
     (Icons.settings_rounded,         'System',        11),
+    (Icons.account_balance_wallet_rounded, 'Wallet', 12),
   ];
 
   @override
@@ -315,6 +319,8 @@ class _Sidebar extends StatelessWidget {
       _navSection('OVERVIEW'), _navItem(context, _nav[1]),
       _navSection('MANAGEMENT'),
       for (final n in _nav.sublist(2, 10)) _navItem(context, n),
+      _navSection('FINANCE'),
+      _navItem(context, _nav[12]),
       _navSection('SYSTEM'),
       _navItem(context, _nav[10]),
       _navItem(context, _nav[11]),
@@ -353,6 +359,7 @@ class _BottomBar extends StatelessWidget {
   static const _items = [
     (Icons.dashboard_rounded, 'Overview', 1), (Icons.engineering_rounded, 'Techs', 3),
     (Icons.receipt_long_rounded, 'Orders', 4), (Icons.flag_rounded, 'Reports', 6),
+    (Icons.account_balance_wallet_rounded, 'Wallet', 12),
     (Icons.settings_rounded, 'System', 11)];
   @override
   Widget build(BuildContext context) => Container(height: 60, color: AC.surface,

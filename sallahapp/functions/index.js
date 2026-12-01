@@ -9,6 +9,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
+const { defineSecret } = require('firebase-functions/params');
 
 initializeApp();
 const db = getFirestore();
@@ -18,8 +19,8 @@ const auth = getAuth();
 setGlobalOptions({ region: 'europe-west1' });
 
 // ── Stripe ────────────────────────────────────────────────────────────────────
-const STRIPE_SECRET_KEY = 'sk_test_51U9fC73VTFFs2Qu4DlwGucgs2pp1SwQKC36tkzhb4TetCtY5um6p6OhfjV1ofr9bdvZ77H3N8YOsVBr7I53SmwAQ00brjCwqNT';
-const STRIPE_WEBHOOK_SECRET = 'whsec_0lC6mSUvGLWdkNiUMMaR3gjmYS6fkfud';
+const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const EUR_TO_MAD = 11;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ async function getAllAdminTokens() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 exports.stripeCheckout = onRequest(
-  { region: 'europe-west1', cors: true },
+  { region: 'europe-west1', cors: true, secrets: [STRIPE_SECRET_KEY] },
   async (req, res) => {
     try {
       // Auth check
@@ -93,7 +94,7 @@ exports.stripeCheckout = onRequest(
         return res.status(400).json({ error: 'Montant minimum: 50 MAD.' });
       }
 
-      const stripe = require('stripe')(STRIPE_SECRET_KEY);
+      const stripe = require('stripe')(STRIPE_SECRET_KEY.value());
       const amountEUR = Math.ceil((amountMAD / EUR_TO_MAD) * 100);
 
       const session = await stripe.checkout.sessions.create({
@@ -126,14 +127,14 @@ exports.stripeCheckout = onRequest(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 exports.stripeWebhook = onRequest(
-  { region: 'europe-west1' },
+  { region: 'europe-west1', secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET] },
   async (req, res) => {
-    const stripe = require('stripe')(STRIPE_SECRET_KEY);
+    const stripe = require('stripe')(STRIPE_SECRET_KEY.value());
     const sig = req.headers['stripe-signature'];
 
     let event;
     try {
-      event = stripe.webhooks.constructEvent(req.rawBody, sig, STRIPE_WEBHOOK_SECRET);
+      event = stripe.webhooks.constructEvent(req.rawBody, sig, STRIPE_WEBHOOK_SECRET.value());
     } catch (err) {
       console.error('Webhook signature error:', err.message);
       return res.status(400).send(`Webhook Error: ${err.message}`);
@@ -151,22 +152,33 @@ exports.stripeWebhook = onRequest(
       }
 
       try {
-        await db.collection('technicians').doc(techId).update({
-          walletBalance: FieldValue.increment(amountMAD),
+        const techRef = db.collection('technicians').doc(techId);
+        const ledgerRef = db.collection('wallet_transactions').doc('stripe_' + session.id);
+        let isNewCredit = false;
+        await db.runTransaction(async (tx) => {
+          const ledger = await tx.get(ledgerRef);
+          if (ledger.exists) return;
+          const tech = await tx.get(techRef);
+          if (!tech.exists) throw new Error('Technician not found');
+          const before = Number(tech.data().walletBalance || 0);
+          const after = Number((before + amountMAD).toFixed(2));
+          tx.update(techRef, { walletBalance: after });
+          tx.create(ledgerRef, {
+            txnId: ledgerRef.id, techId, amountMAD, type: 'topup',
+            status: 'completed', method: 'card', provider: 'stripe',
+            description: `Recharge carte bancaire — ${amountMAD} MAD`,
+            refCode, stripeSessionId: session.id,
+            balanceBeforeMAD: before, balanceAfterMAD: after,
+            timestamp: FieldValue.serverTimestamp(),
+          });
+          isNewCredit = true;
         });
-        await db.collection('wallet_transactions').add({
-          techId,
-          amountMAD,
-          note: `Recharge carte bancaire — ${amountMAD} MAD`,
-          refCode,
-          stripeSessionId: session.id,
-          method: 'stripe',
-          createdAt: FieldValue.serverTimestamp(),
-        });
-        const token = await getToken('technicians', techId);
-        await sendToToken(token, '✅ Recharge réussie !',
-          `${amountMAD} MAD ajoutés à votre portefeuille`,
-          { type: 'wallet_recharged' });
+        if (isNewCredit) {
+          const token = await getToken('technicians', techId);
+          await sendToToken(token, 'Recharge réussie',
+            `${amountMAD} MAD ajoutés à votre portefeuille`,
+            { type: 'wallet_recharged' });
+        }
         console.log(`✅ Wallet recharged: ${techId} +${amountMAD} MAD`);
       } catch (err) {
         console.error('Firestore update failed:', err.message);
@@ -438,10 +450,36 @@ exports.onWalletChanged = onDocumentUpdated('technicians/{techId}', async (event
   const before = event.data?.before.data();
   const after = event.data?.after.data();
   if (!before || !after) return;
-  if ((before.walletBalance || 0) >= 50 && (after.walletBalance || 0) < 50) {
+
+  // Use the configured threshold (50 MAD by default), not a hard-coded UI-only rule.
+  const settingsSnap = await db.collection('wallet_settings').doc('default').get();
+  const minimumBalanceMAD = Number(
+    settingsSnap.exists ? settingsSnap.data()?.minimumBalanceMAD ?? 50 : 50
+  );
+  const beforeBalance = Number(before.walletBalance || 0);
+  const afterBalance = Number(after.walletBalance || 0);
+  const techRef = db.collection('technicians').doc(event.params.techId);
+
+  // A technician who is already online must be forced offline as soon as
+  // any trusted/admin process leaves their wallet below the minimum.
+  // Re-read inside a transaction so a concurrent successful top-up is not
+  // accidentally overridden by this trigger.
+  if (after.isOnline === true && afterBalance < minimumBalanceMAD) {
+    await db.runTransaction(async (tx) => {
+      const currentSnap = await tx.get(techRef);
+      if (!currentSnap.exists) return;
+      const current = currentSnap.data();
+      const currentBalance = Number(current.walletBalance || 0);
+      if (current.isOnline === true && currentBalance < minimumBalanceMAD) {
+        tx.update(techRef, { isOnline: false, wentOfflineForLowBalance: true });
+      }
+    });
+  }
+
+  if (beforeBalance >= minimumBalanceMAD && afterBalance < minimumBalanceMAD) {
     const token = await getToken('technicians', event.params.techId);
     await sendToToken(token, 'Solde insuffisant',
-      `Votre solde est de ${(after.walletBalance || 0).toFixed(0)} MAD - rechargez`,
+      `Votre solde est de ${afterBalance.toFixed(0)} MAD - rechargez pour repasser en ligne`,
       { type: 'wallet_low' });
   }
 });
@@ -491,3 +529,5 @@ exports.onCompanyQuoteUpdated = onDocumentUpdated('company_quote_requests/{reque
   await sendToToken(token, entry.title, entry.body(after),
     { type: `quote_${after.status}`, requestId: event.params.requestId });
 });
+// Export the server-authoritative technician wallet endpoints.
+Object.assign(exports, require('./wallet'));

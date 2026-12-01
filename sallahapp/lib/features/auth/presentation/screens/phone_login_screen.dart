@@ -296,7 +296,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               ),
               const SizedBox(height: 13),
               Text(
-                _t('Connexion', 'تسجيل الدخول'),
+                _t('Connexion / Inscription', 'تسجيل الدخول / إنشاء حساب'),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 28,
@@ -306,8 +306,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                _t('Retrouvez vos services et vos demandes.',
-                    'تابع خدماتك وطلباتك بسهولة.'),
+                _t('Connectez-vous ou créez votre compte avec votre numéro. Un nouveau compte est créé automatiquement après validation du SMS.',
+                    'سجّل الدخول أو أنشئ حساباً برقم هاتفك. سيتم إنشاء حساب جديد تلقائياً بعد تأكيد رمز SMS.'),
                 style: const TextStyle(
                   color: Color(0xFFD7E9DF),
                   fontSize: 12,
@@ -347,8 +347,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  _t('Connectez-vous à votre compte.',
-                      'سجّل الدخول إلى حسابك.'),
+                  _t('Bienvenue sur Brikool.',
+                      'مرحباً بك في بريكول.'),
                   style: const TextStyle(
                     color: _deepGreen,
                     fontSize: 43,
@@ -359,8 +359,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 ),
                 const SizedBox(height: 15),
                 Text(
-                  _t('Gérez vos demandes et retrouvez les professionnels qui vous accompagnent.',
-                      'تابع طلباتك وتواصل مع المهنيين الذين يقدمون لك الخدمات.'),
+                  _t('Connectez-vous ou créez votre compte avec votre numéro. Si vous êtes nouveau, votre compte sera créé après vérification du code SMS.',
+                      'سجّل الدخول أو أنشئ حساباً برقم هاتفك. سيتم إنشاء حسابك بعد تأكيد رمز SMS.'),
                   style: const TextStyle(
                     color: _muted,
                     fontSize: 15,
@@ -447,7 +447,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            _t('Connexion', 'تسجيل الدخول'),
+            _t('Connexion / Inscription', 'تسجيل الدخول / إنشاء حساب'),
             style: const TextStyle(
               color: _ink, fontSize: 26,
               fontWeight: FontWeight.w900, letterSpacing: -.55,
