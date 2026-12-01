@@ -19,6 +19,16 @@ class _AdminWalletTabState extends State<AdminWalletTab> {
   String _filter = '';
 
   @override
+  void initState() {
+    super.initState();
+    FirebaseFirestore.instance.collection('wallet_settings').doc('default').get().then((snap) {
+      if (!mounted || !snap.exists) return;
+      final value = snap.data()?['minimumBalanceMAD'];
+      if (value is num) _minimum.text = value.toString();
+    });
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     _minimum.dispose();
