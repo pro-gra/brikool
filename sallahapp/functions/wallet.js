@@ -60,6 +60,71 @@ exports.setTechnicianAvailability = onCall({ region: 'europe-west1' }, async (re
   return { success: true, isOnline: true };
 });
 
+exports.acceptTechnicianRequest = onCall({ region: 'europe-west1' }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
+  const uid = request.auth.uid;
+  const requestId = String(request.data?.requestId || '');
+  const transportFeeMAD = Number(request.data?.transportFeeMAD || 0);
+  if (!requestId || !Number.isFinite(transportFeeMAD) || transportFeeMAD < 0 || transportFeeMAD > 1000) {
+    throw new HttpsError('invalid-argument', 'Demande ou frais de transport invalides.');
+  }
+
+  const techRef = db.collection('technicians').doc(uid);
+  const jobRef = db.collection('requests').doc(requestId);
+  const settings = await walletSettings();
+
+  const activeJobs = await db.collection('requests')
+    .where('techId', '==', uid)
+    .where('status', 'in', ['accepted', 'en_route', 'in_progress'])
+    .limit(1).get();
+  if (!activeJobs.empty) {
+    throw new HttpsError('failed-precondition', 'Vous avez déjà une commande en cours.');
+  }
+
+  await db.runTransaction(async (tx) => {
+    const techSnap = await tx.get(techRef);
+    const jobSnap = await tx.get(jobRef);
+    if (!techSnap.exists) throw new HttpsError('not-found', 'Profil technicien introuvable.');
+    const tech = techSnap.data();
+    const balance = Number(tech.walletBalance || 0);
+    if (tech.isOnline !== true) {
+      throw new HttpsError('failed-precondition', 'Vous devez être en ligne pour accepter une demande.');
+    }
+    if (tech.isBanned === true || tech.isSuspended === true || tech.isBlocked === true) {
+      throw new HttpsError('permission-denied', 'Votre compte ne peut pas accepter de demande.');
+    }
+    if (balance < settings.minimumBalanceMAD) {
+      tx.update(techRef, { isOnline: false });
+      throw new HttpsError('failed-precondition',
+        'Solde insuffisant : ' + settings.minimumBalanceMAD + ' MAD minimum pour accepter une demande.');
+    }
+    if (!jobSnap.exists || !['pending', 'open'].includes(jobSnap.data().status)) {
+      throw new HttpsError('failed-precondition', 'Cette demande n’est plus disponible.');
+    }
+    const job = jobSnap.data();
+    const requestedSkill = String(job.serviceType || '').toLowerCase().replace(/^sos_/, '');
+    const skills = Array.isArray(tech.skills) ? tech.skills : [];
+    const services = Array.isArray(tech.servicesProvided) ? tech.servicesProvided : [];
+    if (!skills.includes(requestedSkill) && !services.includes(requestedSkill) &&
+        job.preferredTechId !== uid) {
+      throw new HttpsError('permission-denied', 'Cette demande ne correspond pas à vos services.');
+    }
+    const budget = Number(job.budgetMAD || 0);
+    if (!Number.isFinite(budget) || budget <= 0) {
+      throw new HttpsError('failed-precondition', 'Budget de la demande invalide.');
+    }
+    tx.update(jobRef, {
+      techId: uid,
+      priceQuoteMAD: budget,
+      transportFeeMAD,
+      commissionMAD: 0,
+      status: 'accepted',
+      acceptedAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { success: true };
+});
+
 exports.createManualWalletDeposit = onCall(async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise.');
   const uid = request.auth.uid;
