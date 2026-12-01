@@ -450,10 +450,36 @@ exports.onWalletChanged = onDocumentUpdated('technicians/{techId}', async (event
   const before = event.data?.before.data();
   const after = event.data?.after.data();
   if (!before || !after) return;
-  if ((before.walletBalance || 0) >= 50 && (after.walletBalance || 0) < 50) {
+
+  // Use the configured threshold (50 MAD by default), not a hard-coded UI-only rule.
+  const settingsSnap = await db.collection('wallet_settings').doc('default').get();
+  const minimumBalanceMAD = Number(
+    settingsSnap.exists ? settingsSnap.data()?.minimumBalanceMAD ?? 50 : 50
+  );
+  const beforeBalance = Number(before.walletBalance || 0);
+  const afterBalance = Number(after.walletBalance || 0);
+  const techRef = db.collection('technicians').doc(event.params.techId);
+
+  // A technician who is already online must be forced offline as soon as
+  // any trusted/admin process leaves their wallet below the minimum.
+  // Re-read inside a transaction so a concurrent successful top-up is not
+  // accidentally overridden by this trigger.
+  if (after.isOnline === true && afterBalance < minimumBalanceMAD) {
+    await db.runTransaction(async (tx) => {
+      const currentSnap = await tx.get(techRef);
+      if (!currentSnap.exists) return;
+      const current = currentSnap.data();
+      const currentBalance = Number(current.walletBalance || 0);
+      if (current.isOnline === true && currentBalance < minimumBalanceMAD) {
+        tx.update(techRef, { isOnline: false, wentOfflineForLowBalance: true });
+      }
+    });
+  }
+
+  if (beforeBalance >= minimumBalanceMAD && afterBalance < minimumBalanceMAD) {
     const token = await getToken('technicians', event.params.techId);
     await sendToToken(token, 'Solde insuffisant',
-      `Votre solde est de ${(after.walletBalance || 0).toFixed(0)} MAD - rechargez`,
+      `Votre solde est de ${afterBalance.toFixed(0)} MAD - rechargez pour repasser en ligne`,
       { type: 'wallet_low' });
   }
 });
