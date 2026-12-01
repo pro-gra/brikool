@@ -1,6 +1,7 @@
 ﻿import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../models/technician_profile.dart';
 import '../../models/technician_specialty.dart';
 import '../../models/company_profile.dart';
@@ -176,25 +177,37 @@ Future<TechnicianProfile?> getTechnicianProfile(String techId) async {
   return TechnicianProfile.fromMap(doc.id, doc.data()!);
 }
 
-  Future<void> setTechnicianOnline(String techId, bool isOnline) {
-    return _technicians.doc(techId).update({'isOnline': isOnline});
+  Future<void> setTechnicianOnline(String techId, bool isOnline) async {
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid != techId) {
+      throw Exception('Action non autorisée.');
+    }
+    await FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('setTechnicianAvailability')
+        .call({'isOnline': isOnline});
   }
 
-  Future<void> depositToWallet(
-      {required String techId, required double amountMad, required String method}) async {
-    final techRef = _technicians.doc(techId);
-    final txnId = 'txn_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}';
-    final batch = _db.batch();
-    batch.set(techRef, {'walletBalance': FieldValue.increment(amountMad)}, SetOptions(merge: true));
-    batch.set(_walletTxns.doc(txnId), {
-      'txnId': txnId,
-      'techId': techId,
-      'amountMAD': amountMad,
-      'type': 'topup',
-      'description': 'Top-up via $method',
-      'timestamp': FieldValue.serverTimestamp(),
-    });
-    await batch.commit();
+  Future<void> requestWalletDeposit({
+    required double amountMad,
+    required String method,
+    String reference = '',
+  }) async {
+    await FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('createManualWalletDeposit')
+        .call({
+          'amountMAD': amountMad,
+          'method': method,
+          'reference': reference,
+        });
+  }
+
+  @Deprecated('Use requestWalletDeposit or a verified Stripe checkout. Never credit a wallet from the client.')
+  Future<void> depositToWallet({
+    required String techId,
+    required double amountMad,
+    required String method,
+  }) async {
+    throw UnsupportedError('Les recharges doivent être confirmées par le serveur.');
   }
 
   Stream<List<Map<String, dynamic>>> streamWalletTransactions(String techId) {
@@ -661,25 +674,11 @@ Future<TechnicianProfile?> getTechnicianProfile(String techId) async {
   }
 
   Future<void> completeJob(String requestId, String techId) async {
-    final requestRef = _requests.doc(requestId);
-    final requestSnap = await requestRef.get();
-    if (requestSnap.data()?['techId'] != techId) {
-      throw Exception('Cette commande ne vous est pas attribuée.');
-    }
-    final afterPhotos = requestSnap.data()?['afterPhotos'] as List? ?? const [];
-    if (afterPhotos.isEmpty) {
-      throw Exception('Ajoutez au moins une photo APRÈS les travaux pour terminer.');
-    }
-    final batch = _db.batch();
-    batch.update(requestRef, {
-      'status': 'completed',
-      'completedAt': FieldValue.serverTimestamp(),
-      'technicianLocation': FieldValue.delete(),
-      'technicianLocationUpdatedAt': FieldValue.delete(),
-    });
-    batch.set(_technicians.doc(techId),
-        {'jobsDone': FieldValue.increment(1)}, SetOptions(merge: true));
-    await batch.commit();
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid != techId) throw Exception('Action non autorisée.');
+    await FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('completeTechnicianJobWithWallet')
+        .call({'requestId': requestId});
   }
 
   Future<void> addJournalEntry({
