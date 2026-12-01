@@ -297,9 +297,9 @@ class _Sidebar extends StatelessWidget {
     (Icons.workspace_premium_rounded,'Specialties',   7),
     (Icons.local_offer_rounded,      'Promos',        8),
     (Icons.people_rounded,           'Clients',       9),
-    (Icons.account_balance_wallet_rounded, 'Wallet', 12),
     (Icons.bar_chart_rounded,        'Analytics',     10),
     (Icons.settings_rounded,         'System',        11),
+    (Icons.account_balance_wallet_rounded, 'Wallet', 12),
   ];
 
   @override
@@ -318,7 +318,9 @@ class _Sidebar extends StatelessWidget {
       _navSection('LIVE'), _navItem(context, _nav[0]),
       _navSection('OVERVIEW'), _navItem(context, _nav[1]),
       _navSection('MANAGEMENT'),
-      for (final n in _nav.sublist(2, 11)) _navItem(context, n),
+      for (final n in _nav.sublist(2, 10)) _navItem(context, n),
+      _navSection('FINANCE'),
+      _navItem(context, _nav[12]),
       _navSection('SYSTEM'),
       _navItem(context, _nav[10]),
       _navItem(context, _nav[11]),
